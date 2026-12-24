@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent chat and expressions</title>
+<meta name="claude:search" content="A working chat with an animated agent mascot: an orange speech-bubble face with square eyes and one straight brow. It listens while a person types, thinks before it replies, and reacts with a laugh, wink, nod or lavender fill. On a computer the chat sits inside a drawn phone; on a phone it fills the screen. A second view plays all 18 expressions with speed controls. White page, a header pill, dark message bubbles with a tail, and a small face beside each reply.">
+<script src="agent-mascot.js" defer></script>
+<style>
+@font-face { font-family: Outfit; src: url(fonts/Outfit.ttf); font-weight: 100 900; font-display: swap; }
+:root { color-scheme: light; --ink: #391905; --quiet: #7D6B60; --soft: #F4F2EF; --lavender: #DABDFF; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100dvh; background: #fff; color: var(--ink); font: 400 16px/1.45 Outfit, system-ui, sans-serif; overflow: hidden;
+  display: flex; flex-direction: column; gap: 20px; padding: 20px 32px; }
+button, textarea { font: inherit; color: var(--ink); }
+button { background: var(--soft); border: 0; border-radius: 14px; min-height: 46px; padding: 0 14px; cursor: pointer; transition: background-color .2s, color .2s; }
+@media (hover: hover) { button:not([aria-pressed=true], [aria-selected=true], .phone button):hover { background: #EAE6E1; } }
+button[aria-pressed=true] { background: var(--ink); color: #fff; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid #F29B6F; outline-offset: 2px; }
+
+.stage { align-self: center; text-align: center; }
+.stage agent-mascot { width: min(100%, 440px, 66dvh); }
+h1 { font-size: 24px; font-weight: 500; margin: 0; }
+
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--soft); border-radius: 16px; flex: none; width: min(100%, 340px); margin-inline: auto; }
+.tabs button { border-radius: 12px; min-height: 44px; background: none; color: var(--quiet); }
+.tabs button[aria-selected=true] { background: #fff; color: var(--ink); font-weight: 500; }
+.view { flex: 1; min-height: 0; }
+
+/* The chat only ever lives on a phone: a drawn one on big screens, the real one on phones */
+#chat { display: flex; align-items: center; justify-content: center; --black: #150A02; --bubble: #F4F4F0; --faint: #8E8A86; }
+/* Always the full size of a real phone. The script zooms the whole thing to fit the window. */
+.device { position: relative; flex: none; width: 417px; height: 876px; padding: 12px; border-radius: 66px; background: #000; box-shadow: inset 0 0 0 2px #6B6B70, inset 0 0 0 5px #2A2A2D; }
+.device::before, .device::after { content: ""; position: absolute; width: 4px; border-radius: 2px; background: #55555A; }
+.device::before { left: -4px; top: 150px; height: 34px; box-shadow: 0 60px 0 14px #55555A00, 0 58px #55555A, 0 84px #55555A, 0 134px #55555A, 0 160px #55555A; }
+.device::after { right: -4px; top: 250px; height: 98px; }
+.phone { height: 100%; display: flex; flex-direction: column; position: relative; background: #fff; border-radius: 54px; overflow: hidden; font-size: 17px; line-height: 1.4; color: #3F3B37; }
+.status { display: grid; grid-template-columns: 1fr 96px 1fr; align-items: center; height: 54px; padding: 10px 22px 0; color: #000; flex: none; }
+.status span { font-size: 17px; font-weight: 600; text-align: center; }
+.status i { height: 34px; border-radius: 17px; background: #000; }
+.status svg { height: 13px; justify-self: center; }
+.phone button { background: none; padding: 0; }
+.top { display: flex; align-items: center; gap: 12px; padding: 8px 12px 10px; flex: none; position: relative; z-index: 2; }
+.pill { border: 1px solid #DEDDDA; border-radius: 28px; background: #fff; box-shadow: 0 6px 20px #150a020f; }
+.phone .back { width: 44px; min-height: 44px; border-radius: 22px; flex: none; }
+.title { flex: 1; display: flex; align-items: center; height: 54px; padding: 0 4px 0 19px; }
+.title h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 400; color: #201C19; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone .more { width: 44px; min-height: 44px; border-radius: 22px; flex: none; }
+.phone button svg { display: block; margin: auto; }
+
+.log { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; mask-image: linear-gradient(#0000, #000 28px); }
+.thread { min-height: 100%; display: flex; flex-direction: column; padding: 28px 12px 20px; position: relative; }
+.log::-webkit-scrollbar { display: none; }
+.log:focus-visible { outline: none; }
+.thread > :first-child { margin-top: auto; }
+.sys { align-self: center; text-align: center; text-wrap: balance; max-width: 310px; font-size: 14px; line-height: 1.35; color: #77716C; margin: 0 0 20px; }
+.msg { max-width: 82%; width: fit-content; padding: 14px 15px; border-radius: 26px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn { margin-bottom: 26px; }
+.turn .msg { background: var(--bubble); }
+.msg.hello { max-width: 224px; }
+.msg.me { align-self: flex-end; flex: none; background: var(--black); color: #fff; position: relative; margin-bottom: 26px; }
+.msg.me svg { position: absolute; right: 5px; bottom: -6px; width: 20px; height: 18px; fill: var(--black); }
+.read { align-self: flex-end; font-size: 12.5px; color: var(--faint); margin: -17px 24px 26px 0; }
+.read b { font-weight: 500; }
+/* The mark itself is 31px wide. The margins trim the empty artboard around it. */
+.who { height: 40px; transition: height .4s cubic-bezier(.3, 0, .2, 1); }
+.who.gone { height: 0; }
+.who agent-mascot { width: 58px; margin: -13px 0 0 -11px; }
+.phone .worked { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; margin: -4px 0 6px; font-size: 15px; color: var(--faint); border-radius: 8px; }
+.worked svg { transition: transform .2s; }
+.worked[aria-expanded=true] svg { transform: rotate(180deg); }
+.steps { font-size: 14px; color: #77716C; margin: -4px 0 10px; }
+/* Streaming: words fade in on a steady beat, while springs move the bubble and the thread */
+.msg span { animation: word .8s cubic-bezier(.35, 0, .35, 1) both; }
+.fresh { animation: word .4s ease-out both; }
+@keyframes word { from { opacity: 0; } }
+.worked:disabled { cursor: default; opacity: 1; }
+.worked:disabled svg { opacity: 0; }
+
+form { display: flex; align-items: flex-end; gap: 9px; flex: none; padding: 6px 12px 38px; }
+.field { flex: 1; display: flex; align-items: flex-end; border: 1px solid #CFCDC9; border-radius: 26px; background: #FAFAF9; box-shadow: none; }
+.field:focus-within { border-color: #8E8A86; }
+.phone .plus { width: 42px; min-height: 50px; border-radius: 25px; flex: none; }
+textarea { flex: 1; resize: none; border: 0; background: none; padding: 13px 14px 13px 0; height: 50px; max-height: 122px; line-height: 24px; font-size: 17px; color: #201C19; caret-color: var(--black); }
+textarea:focus-visible { outline: none; }
+textarea::placeholder { color: #6F6B67; opacity: 1; }
+.phone .send { width: 52px; min-height: 52px; border-radius: 26px; background: var(--black); flex: none; }
+.send .stop, .send.busy .up { display: none; }
+.send.busy .stop { display: block; }
+
+.menu { position: absolute; z-index: 3; min-width: 210px; padding: 6px; border-radius: 22px; background: #fff; border: 1px solid #DEDDDA; box-shadow: 0 12px 36px #150a0224; display: grid; }
+.phone .menu button { text-align: left; padding: 0 14px; border-radius: 16px; color: #201C19; font-size: 16px; }
+@media (hover: hover) { .phone .menu button:hover { background: var(--bubble); } }
+#more-menu { top: 122px; right: 12px; }
+#plus-menu { bottom: 96px; left: 12px; }
+
+.library { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 48px; width: 100%; max-width: 1116px; margin-inline: auto; }
+.list { overflow-y: auto; padding: 12px 2px; }
+h2 { font-size: 15px; font-weight: 400; color: var(--quiet); margin: 0 0 10px; }
+section + section, .bar { margin-top: 28px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@media (min-width: 900px) {
+  body { padding: 16px 32px; }
+  .tabs { position: absolute; left: 24px; top: 20px; width: 260px; z-index: 4; }
+}
+@media (max-width: 820px) {
+  .library { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+  .stage agent-mascot { width: min(60vw, 27dvh); }
+  h1 { font-size: 18px; margin-top: -6px; }
+}
+@media (max-width: 560px) {
+  body { padding: 10px 16px 14px; gap: 4px; }
+  body.chatting { padding: 0; }
+  body.chatting .tabs { display: none; }
+  .device { width: 100%; height: 100%; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  .device::before, .device::after, .status { display: none; }
+  .phone { border-radius: 0; }
+  form { padding-bottom: 14px; }
+  #more-menu { top: 68px; } #plus-menu { bottom: 72px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="tabs" role="tablist">
+  <button role="tab" id="tab-chat" aria-controls="chat" aria-selected="true">Chat</button>
+  <button role="tab" id="tab-expressions" aria-controls="expressions" aria-selected="false">Expressions</button>
+</div>
+<main class="view" id="chat" role="tabpanel" aria-labelledby="tab-chat">
+  <div class="device"><div class="phone">
+    <div class="status" aria-hidden="true"><span id="clock">9:41</span><i></i>
+      <svg viewBox="0 0 72 13" fill="currentColor"><g opacity=".28"><circle cx="2" cy="9" r="1.7"/><circle cx="7" cy="9" r="1.7"/><circle cx="12" cy="9" r="1.7"/><circle cx="17" cy="9" r="1.7"/></g><path d="M33 12.4l2.4-2.7a3.4 3.4 0 0 0-4.8 0zM28.6 7.5l1.4 1.5a4.5 4.5 0 0 1 6 0l1.4-1.5a6.5 6.5 0 0 0-8.8 0zM25.3 4.1l1.5 1.6a9.2 9.2 0 0 1 12.4 0l1.5-1.6a11.3 11.3 0 0 0-15.4 0z"/><rect x="46" y=".5" width="23" height="12" rx="3.8"/><path d="M70 4.5v4c1.3-.4 1.3-3.6 0-4z"/></svg></div>
+    <div class="top">
+      <button class="pill back" id="back" aria-label="Back to expressions"><svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="#201C19" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2L2 10l8 8"/></svg></button>
+      <div class="pill title"><h2 id="title">New chat</h2><button class="more" id="more" aria-label="Chat options" aria-expanded="false" aria-controls="more-menu"><svg width="20" height="5" viewBox="0 0 20 5" fill="#201C19"><circle cx="2.3" cy="2.5" r="2"/><circle cx="10" cy="2.5" r="2"/><circle cx="17.7" cy="2.5" r="2"/></svg></button></div>
+    </div>
+    <div class="menu" id="more-menu" hidden><button id="fresh">Start a new chat</button><button id="all">See all expressions</button></div>
+    <div class="log" id="log" role="log" aria-label="Conversation" tabindex="0"><div class="thread" id="thread"></div></div>
+    <div class="menu" id="plus-menu" hidden></div>
+    <form id="form">
+      <div class="field"><button type="button" class="plus" id="plus" aria-label="Suggestions" aria-expanded="false" aria-controls="plus-menu"><svg width="15" height="15" viewBox="0 0 15 15" stroke="#201C19" stroke-width="1.9" stroke-linecap="round"><path d="M7.5 1v13M1 7.5h13"/></svg></button>
+      <textarea id="text" rows="1" placeholder="Start typing" aria-label="Start typing"></textarea></div>
+      <button class="send" id="send" aria-label="Send"><svg class="up" width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18.5v-17M1.5 9L9 1.5 16.5 9"/></svg><svg class="stop" width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#fff"/></svg></button>
+    </form>
+  </div></div>
+</main>
+<div class="view library" id="expressions" role="tabpanel" aria-labelledby="tab-expressions" hidden>
+  <div class="stage"><div id="stage-slot"></div><h1 id="name">Idle</h1></div>
+  <div class="list">
+    <section><h2>Working</h2><div class="grid" data-group="working"></div></section>
+    <section><h2>Celebrations</h2><div class="grid" data-group="celebration"></div></section>
+    <section><h2>Moments</h2><div class="grid" data-group="moment"></div></section>
+    <div class="bar"><button id="pause">Pause</button><button data-speed="1" aria-pressed="true">1x</button><button data-speed="0.5" aria-pressed="false">0.5x</button><button data-speed="0.25" aria-pressed="false">0.25x</button></div>
+  </div>
+</div>
+<script type="module">
+const $ = id => document.getElementById(id), agent = document.createElement("agent-mascot"); agent.setAttribute("state", "idle");
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- Expressions view ----------
+const setPaused = on => { agent.toggleAttribute("paused", on); $("pause").textContent = on ? "Play" : "Pause"; };
+const buttons = AgentMascot.states.map(s => {
+  const b = document.createElement("button"); b.textContent = s.name;
+  b.onclick = () => { setPaused(false); agent.play(s.id); };
+  document.querySelector(`[data-group=${s.group}]`).append(b); return [s, b];
+});
+function show() { for (const [s, b] of buttons) { const on = s.id === agent.state; b.setAttribute("aria-pressed", on); if (on) $("name").textContent = s.name; } }
+show(); agent.addEventListener("statechange", show);
+$("pause").onclick = () => setPaused(!agent.hasAttribute("paused"));
+const speeds = [...document.querySelectorAll("[data-speed]")];
+const setSpeed = v => { agent.setAttribute("speed", v); speeds.forEach(x => x.setAttribute("aria-pressed", x.dataset.speed === v)); };
+speeds.forEach(b => b.onclick = () => setSpeed(b.dataset.speed));
+
+const tabs = ["chat", "expressions"];
+let stuck = true;                               // following the newest message, until someone scrolls up
+let seat = null;                                // where the mascot sits in the chat: always with the newest reply
+function open(view) {
+  if (!tabs.includes(view)) view = "chat";
+  for (const v of tabs) { $(v).hidden = v !== view; $("tab-" + v).setAttribute("aria-selected", v === view); $("tab-" + v).tabIndex = v === view ? 0 : -1; }
+  document.body.classList.toggle("chatting", view === "chat"); const slot = view === "chat" ? seat : $("stage-slot"); if (agent.parentNode !== slot) slot.append(agent);   // one mascot, moved to where it is needed
+  agent.toggleAttribute("loop", view === "expressions");
+  if (view === "chat") { setPaused(false); setSpeed("1"); settle(); stuck = true; pin(); }
+}
+for (const v of tabs) {
+  $("tab-" + v).onclick = () => { history.replaceState(null, "", "#" + v); open(v); };
+  $("tab-" + v).onkeydown = e => { if (/Arrow(Left|Right)/.test(e.key)) { const o = $("tab-" + tabs[1 - tabs.indexOf(v)]); o.click(); o.focus(); } };
+}
+const tell = () => { const d = new Date(); $("clock").textContent = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`; };
+tell(); setInterval(tell, 10000);
+const small = matchMedia("(max-width: 560px)");
+function fitPhone() {                           // keep the phone's shape and shrink all of it together
+  const c = $("chat"), d = document.querySelector(".device"); if (c.hidden || !c.clientHeight) return;
+  d.style.zoom = small.matches ? 1 : Math.min(1, c.clientHeight / 876, c.clientWidth / 427);
+}
+const phoneSize = new ResizeObserver(fitPhone); phoneSize.observe($("chat")); small.addEventListener("change", fitPhone);
+addEventListener("hashchange", () => open(location.hash.slice(1)));
+
+// ---------- How the chat drives the mascot ----------
+let busy = null, sleep = 0;                     // busy: the AbortController of the reply in progress
+const go = id => { if (agent.state !== id) agent.play(id); };
+const LONG = 220;                               // characters before "Listening" turns into "Long message"
+function settle() {                             // the right resting expression for what is on screen
+  if (busy || $("chat").hidden) return;
+  const n = $("text").value.trim().length;
+  go(n > LONG ? "long-message" : n ? "listening" : "idle");
+  clearTimeout(sleep);
+  if (!n) sleep = setTimeout(() => { if (!busy && !$("chat").hidden && !$("text").value.trim()) go("sleepy"); }, 45000);
+}
+function wake() { if (agent.state === "sleepy" && !$("chat").hidden) { go("idle"); agent.play("hop"); settleLater(); } }
+const settleLater = () => { clearTimeout(sleep); sleep = setTimeout(settle, 1500); };
+// What it does while it works on a reply
+const work = t => /\b(remember|earlier|before|last time|i said|i told)\b/i.test(t) ? "recalling"
+  : /\b(check|track|verify|compare|calculate|how much|total|sip|\d{3,})\b/i.test(t) ? "checking"
+  : /\b(look|see|read|show|statement|document)\b/i.test(t) ? "viewing" : "thinking";
+const MOODS = ["got-it", "wink-smirk", "big-laugh", "fill-up", "echo-jump", "oops", "head-tilt", "none"];
+
+// ---------- Replies ----------
+const BRIEF = `You are the agent in a prototype of a personal wealth app in India. You appear as a small animated face, and your reply also chooses its expression.
+Start every reply with one expression in square brackets, then the reply. Choose from:
+[got-it] you did or understood what was asked. [head-tilt] you are asking them a question. [wink-smirk] a small win or a light joke. [big-laugh] something is really funny, never about losing money. [echo-jump] a big one-off win. [fill-up] a savings or investing goal was reached. [oops] you made a mistake or can't do it. [none] anything serious, worrying or neutral.
+How you talk: warm, plain, brief. One to three short sentences, no lists, no markdown, no emoji. Use rupees.
+You can't see any accounts, balances or documents here. Never make up their numbers: say you can't see them in this prototype and ask, or explain the idea in general. Don't tell them what to buy or sell. If they seem worried about money, be kind and calm and use [none].`;
+const SAMPLES = [
+  ["Is my SIP on track?", "[head-tilt] I can't see your SIPs in this prototype. What's the goal, and roughly how many years do you have?"],
+  ["I reached my savings goal!", "[fill-up] You did it! All those quiet months of putting money aside just paid off. What's next on your list?"],
+  ["Tell me a money joke", "[big-laugh] I told my piggy bank we should diversify. It said it already keeps all its coins in different corners."],
+  ["What did I say earlier?", "[got-it] This is the start of our chat, so there's nothing to look back on yet. Tell me something and I'll keep it in mind."],
+];
+let sample;                                     // undefined: still finding out. null: live replies aren't available here
+const ready = Promise.resolve(window.claude?.use?.("sample") ?? null).catch(() => null).then(s => sample = s);
+const split = raw => {
+  const s = raw.trimStart(); if (/^Thinking(\.{3}|…)?$/.test(s)) return { text: "" };
+  if (s[0] !== "[") return { text: s, mood: s ? "none" : undefined };
+  const end = s.indexOf("]"); if (end < 0) return { text: "" };
+  const mood = s.slice(1, end).trim(); return { text: s.slice(end + 1).trimStart(), mood: MOODS.includes(mood) ? mood : "none" };
+};
+
+const HELLO = "Hi, ask me anything about your money.";
+const NOTE = "Prototype. It can't see any accounts, and it isn't financial advice.";
+const NAMES = Object.fromEntries(AgentMascot.states.map(x => [x.id, x.name]));
+const msgs = [];                                // { who: "me" | "agent", text, time, took, steps }
+const make = (tag, cls, text = "") => { const el = document.createElement(tag); el.className = cls; el.textContent = text; return el; };
+
+// ---------- Motion ----------
+// New content takes its final place at once. Springs then carry the thread and the bubble's edge there from where they
+// were, so nothing on screen ever jumps, and a new line arriving mid-move just bends the same motion.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const thread = $("thread");
+class Spring {                                  // critically damped, always heading to 0: quick, no wobble
+  x = 0; v = 0;
+  step(dt, w) { const a = this.v + w * this.x, e = Math.exp(-w * dt); this.x = (this.x + a * dt) * e; this.v = (this.v - w * a * dt) * e; if (Math.abs(this.x) < .05 && Math.abs(this.v) < 1) this.x = this.v = 0; return this.x; }
+}
+const lift = new Spring();                      // how far below its final place the thread still is
+let stream = null, frame = 0, then = 0, settleBy = 0;
+const pin = () => { if (stuck) $("log").scrollTop = thread.offsetHeight - $("log").clientHeight; };
+const tall = () => { const a = thread.firstElementChild, b = thread.lastElementChild; return a ? b.offsetTop + b.offsetHeight - a.offsetTop : 0; };
+function run() { settleBy = performance.now() + 500; if (!frame) { then = performance.now(); frame = requestAnimationFrame(loop); } }
+function loop(now) {
+  const dt = Math.min(.05, Math.max(0, (now - then) / 1000)); then = now;
+  if (stream) stream.step(dt);
+  lift.step(dt, 13); thread.style.transform = lift.x ? `translate3d(0, ${lift.x.toFixed(2)}px, 0)` : ""; pin();
+  frame = stream || lift.x || now < settleBy ? requestAnimationFrame(loop) : 0;
+}
+// Add something to the thread and glide everything up to make room
+function rise(add) {
+  const before = tall(), out = add(), grew = tall() - before;
+  if (!still.matches && stuck && before) lift.x += grew;
+  thread.style.transform = lift.x ? `translate3d(0, ${lift.x.toFixed(2)}px, 0)` : ""; pin(); run(); return out;
+}
+$("log").addEventListener("scroll", () => { const l = $("log"); if (l.clientHeight) stuck = thread.offsetHeight - l.clientHeight - l.scrollTop < 60; }, { passive: true });
+
+class Stream {                                  // one reply being written
+  text = ""; shown = 0; ended = false; beat = 0; pace = 14; hid = new Spring(); side = new Spring(); wide = 0; high = 0;
+  constructor(turn) {
+    this.box = make("div", "msg fresh"); this.box.style.width = "82%"; this.inner = make("div", ""); this.box.append(this.inner);
+    this.done = new Promise(r => this.finish = r); turn.append(this.box);
+    this.inner.style.width = this.inner.offsetWidth ? this.inner.offsetWidth + "px" : "";
+    this.box.style.clipPath = "inset(0 100% 0 0)";
+  }
+  // Only whole words are shown, so a word never grows letter by letter or jumps to the next line
+  next() { const m = /^\s*\S+/.exec(this.text.slice(this.shown)); if (!m) return ""; const end = this.shown + m[0].length; return end < this.text.length || this.ended ? m[0] : ""; }
+  measure() {
+    let w = 0; for (const e of this.inner.children) w = Math.max(w, e.offsetLeft - this.inner.offsetLeft + e.offsetWidth);
+    return [Math.min(this.box.offsetWidth, w + 31), this.box.offsetHeight];
+  }
+  step(dt) {
+    // An even beat whatever the network does. It leans faster only when a lot of words are waiting.
+    const waiting = (this.text.slice(this.shown).match(/\S+/g) || []).length, want = Math.min(60, Math.max(14, waiting / 1.4));
+    this.pace += (want - this.pace) * Math.min(1, dt * 3); this.beat = Math.min(3, this.beat + dt * this.pace);
+    let word, added = false; const before = tall();
+    while (this.beat >= 1 && (word = this.next())) {
+      const gap = /^\s*/.exec(word)[0]; if (gap) this.inner.append(gap); this.inner.append(make("span", "", word.slice(gap.length)));
+      this.shown += word.length; this.beat -= 1; added = true;
+    }
+    if (added && this.box.offsetWidth) {
+      const [w, h] = this.measure(), first = !this.high, grew = first ? 0 : h - this.high;
+      if (first) this.side.x = Math.min(24, w - 52); else this.side.x += w - this.wide;
+      this.hid.x += grew; if (stuck) lift.x += tall() - before; this.wide = w; this.high = h;
+    }
+    this.side.step(dt, 15); this.hid.step(dt, 13);          // same spring as the thread, so the bottom edge stays put
+    if (this.wide) this.box.style.clipPath = `inset(0 ${(this.box.offsetWidth - this.wide + this.side.x).toFixed(2)}px ${Math.max(0, this.hid.x).toFixed(2)}px 0 round 26px)`;
+    if (this.ended && !this.next() && !this.side.x && !this.hid.x) this.close();
+  }
+  close() {
+    if (stream === this) stream = null;
+    if (this.box.offsetWidth) { const [w] = this.measure(); this.box.style.width = w + "px"; this.box.style.maxWidth = "none"; } else { this.box.style.width = this.inner.style.width = ""; }
+    this.box.style.clipPath = ""; this.finish();
+  }
+  all() { this.inner.textContent = this.text; this.shown = this.text.length; }
+}
+
+const clock = () => { const d = new Date(); return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`; };
+function system(text) { if (![...document.querySelectorAll(".sys")].some(e => e.textContent === text)) rise(() => thread.append(make("p", "sys fresh", text))); }
+function mine(m) {
+  document.querySelector(".read")?.remove();     // only the newest message shows when it was read
+  const el = make("div", "msg me fresh", m.text); el.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 20 18"><path d="M0 11C7 11 13 6 15 0L18 4C16 9 16 13 19 18C12 18 6 15 0 11Z"/></svg>');
+  const read = make("p", "read fresh"), b = make("b", "", "Read"); read.append(b, "  " + m.time); thread.append(el, read); return [el, read];
+}
+function sit(who) { if (seat && seat !== who) seat.classList.add("gone"); seat = who; who.classList.remove("gone"); if (!$("chat").hidden) who.append(agent); }
+function turn() {                               // the agent's side: mascot, how long it worked, then the bubble
+  const el = make("div", "turn"), who = make("div", "who"); el.append(who); thread.append(el); sit(who); return el;
+}
+function worked(el, m) {                        // one line that says what it is doing, then how long it took
+  const b = make("button", "worked fresh"), say = make("i", ""), steps = make("p", "steps"); say.style.fontStyle = "normal"; b.type = "button"; b.append(say);
+  b.insertAdjacentHTML("beforeend", '<svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5L6 6l4.5-4.5"/></svg>');
+  const update = () => {
+    say.textContent = m.took ? `Worked for ${m.took}s` : NAMES[m.steps[0]] + "…"; b.disabled = !m.took; steps.textContent = "Expressions: " + m.steps.map(x => NAMES[x]).join(", then ");
+    say.className = ""; void say.offsetWidth; say.className = "fresh";
+  };
+  steps.hidden = true; b.setAttribute("aria-expanded", "false"); update();
+  b.onclick = () => rise(() => { steps.hidden = !steps.hidden; b.setAttribute("aria-expanded", !steps.hidden); });
+  el.append(b, steps); return update;
+}
+
+async function scripted(q, onText, stop) {
+  const hit = SAMPLES.find(s => s[0] === q), full = hit ? hit[1] : "[oops] I only have sample replies in this view, so I can't answer that one. Tap + to see what I can answer.";
+  await wait(1500); const words = full.split(" ");
+  for (let i = 1; i <= words.length; i++) { if (stop.signal.aborted) return; onText(words.slice(0, i).join(" ")); await wait(60); }
+}
+const setBusy = on => { $("send").classList.toggle("busy", on); $("send").setAttribute("aria-label", on ? "Stop" : "Send"); };
+async function ask(q) {
+  if (busy || !q) return;
+  const stop = busy = new AbortController(); clearTimeout(sleep); closeMenus();
+  const m = { who: "me", text: q, time: clock() }; msgs.push(m); if (msgs.length === 1) $("title").textContent = q;
+  $("text").value = ""; fit(); setBusy(true); stuck = true;
+  const doing = work(q), before = seat, reply = { who: "agent", text: "", steps: [doing] }; let el, update;
+  const parts = rise(() => mine(m));
+  await wait(320);                              // your message lands first, then it starts working
+  rise(() => { el = turn(); update = worked(el, reply); }); go(doing);
+  const began = performance.now(); let latest = "", mood = "none", timer = 0, live = null;
+  const land = () => {
+    if (live) return; if (mood !== "none") reply.steps.push(mood); reply.took = Math.max(1, Math.round((performance.now() - began) / 1000)); update();
+    rise(() => { live = new Stream(el); live.text = latest; }); go("idle"); if (mood !== "none") agent.play(mood);
+    if (!still.matches) { stream = live; run(); } else live.box.style.clipPath = "";
+  };
+  const paint = raw => {
+    const r = split(raw); if (!r.text || stop.signal.aborted) return; latest = r.text; mood = r.mood;
+    if (live) { if (latest.startsWith(live.text.slice(0, live.shown))) live.text = latest; }
+    else if (!timer) timer = setTimeout(() => { if (!stop.signal.aborted) land(); }, Math.max(0, 1300 - (performance.now() - began)));
+  };
+  let failed = "";
+  try {
+    if (stop.signal.aborted) throw 0;
+    if (sample === undefined) await ready;
+    if (sample) {
+      const turns = msgs.slice(-13).map(x => ({ role: x.who === "me" ? "user" : "assistant", content: x.text }));
+      while (turns[0].role !== "user") turns.shift();
+      const r = await sample([{ role: "user", content: BRIEF }, { role: "assistant", content: "[got-it] Understood." }, ...turns], { onText: x => paint(x.text), signal: stop.signal, cache: false });
+      paint(r.text);
+    } else await scripted(q, paint, stop);
+  } catch (e) {
+    if (e?.code === "not_granted") { sample = null; failed = "Live replies are off, so I'll use sample ones. Tap + to see what I can answer."; }
+    else failed = e?.code === "rate_limited" ? "I need a short break. Try again in a minute." : "That didn't go through. Try sending it again.";
+  }
+  while (timer && !live && !stop.signal.aborted) await wait(20);
+  if (live) {
+    live.ended = true;
+    if (still.matches) { rise(() => live.all()); live.close(); }
+    else { if (stop.signal.aborted) live.text = live.text.slice(0, live.shown); stop.signal.addEventListener("abort", () => { live.text = live.text.slice(0, live.shown); }); run(); await live.done; }
+    latest = live.text.trim();
+  }
+  if (live && latest) { reply.text = latest; msgs.push(reply); }     // a stopped reply keeps what it had said
+  else {
+    clearTimeout(timer); msgs.pop();
+    if (stop.signal.aborted) { parts.forEach(x => x.remove()); el.remove(); sit(before); lift.x = lift.v = 0; run(); if (!msgs.length) $("title").textContent = "New chat"; }
+    else { reply.took = Math.max(1, Math.round((performance.now() - began) / 1000)); update(); rise(() => el.append(make("div", "msg fresh", failed || "I didn't catch that. Try sending it again."))); go("idle"); agent.play("oops"); }
+    if (!$("text").value) { $("text").value = q; fit(); }
+  }
+  if (stop.signal.aborted) go("idle");
+  busy = null; setBusy(false); if (sample === null) system("Sample replies only. No AI is connected to this copy."); settleAfterMoment();
+}
+function settleAfterMoment() { const s = AgentMascot.states.find(x => x.id === agent.state); setTimeout(settle, s.group === "working" ? 0 : s.duration * 1000 + 200); }
+
+// ---------- Menus, typing, sending ----------
+const menus = [["more", "more-menu"], ["plus", "plus-menu"]];
+function closeMenus() { for (const [b, m] of menus) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); } }
+for (const [b, m] of menus) $(b).onclick = () => { const show = $(m).hidden; closeMenus(); $(m).hidden = !show; $(b).setAttribute("aria-expanded", show); };
+addEventListener("pointerdown", e => { if (!e.target.closest(".menu, #more, #plus")) closeMenus(); });
+addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
+$("plus-menu").append(...SAMPLES.map(([q]) => { const b = make("button", "", q); b.type = "button"; b.onclick = () => { closeMenus(); ask(q); }; return b; }));
+$("back").onclick = $("all").onclick = () => { closeMenus(); $("tab-expressions").click(); };
+$("fresh").onclick = async () => { closeMenus(); if (busy) { busy.abort(); while (busy) await wait(30); } msgs.length = 0; $("text").value = ""; fit(); begin(); settle(); $("text").focus(); };
+
+const fit = () => { const t = $("text"); t.style.height = "50px"; t.style.height = Math.min(122, t.scrollHeight) + "px"; };
+$("text").addEventListener("input", () => { fit(); settle(); });
+$("text").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); if (!busy) $("form").requestSubmit(); } });
+$("form").addEventListener("submit", e => { e.preventDefault(); if (busy) { busy.abort(); return; } const q = $("text").value.trim(); if (q) ask(q); else $("text").focus(); });
+for (const n of ["pointerdown", "keydown"]) addEventListener(n, wake, true);
+
+// ---------- Start, and keep the chat if the page updates while open ----------
+function begin() {
+  thread.replaceChildren(); seat = null; stuck = true; lift.x = lift.v = 0; $("title").textContent = msgs[0]?.text || "New chat"; thread.append(make("p", "sys", NOTE));
+  turn().append(make("div", "msg hello", HELLO));
+  for (const m of msgs) if (m.who === "me") mine(m); else { const el = turn(); worked(el, m); el.append(make("div", "msg", m.text)); }
+  run();
+}
+function start(d) {
+  msgs.push(...(d?.msgs || [])); begin();
+  if (d?.draft) { $("text").value = d.draft; fit(); }
+  open(location.hash.slice(1));
+}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ msgs, draft: $("text").value }));
+hot?.ready ? hot.ready(start) : start(hot?.data);
+</script>
+</body>
+</html>
